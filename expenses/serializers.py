@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import Category, Expense
+from .models import Category, Expense,Income
 
 class CategorySerializer(serializers.ModelSerializer):
 
@@ -42,5 +42,25 @@ class ExpenseSerializer(serializers.ModelSerializer):
             'created_at'
         ]
         read_only_fields = ['id', 'created_at']
+class IncomeSerializer(serializers.ModelSerializer):
 
+    class Meta:
+        model = Income
+        fields = [
+            'id',
+            'title',
+            'amount',
+            'source',
+            'description',
+            'date',
+            'created_at'
+        ]
+        read_only_fields = ['id', 'created_at']
+
+    def validate_amount(self, value):
+        if value <= 0:
+            raise serializers.ValidationError(
+                "Income amount must be greater than zero."
+            )
+        return value
         
