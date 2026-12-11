@@ -1,13 +1,10 @@
-from unicodedata import category
-
 from django.http import response
 
-from .models import Category
+from .models import Category, Expense, Income
 from rest_framework.test import APITestCase
 from django.contrib.auth import get_user_model
 
 User = get_user_model()
-
 
 class ExpenseAPITest(APITestCase):
 
@@ -69,7 +66,7 @@ class ExpenseAPITest(APITestCase):
             name="Travel"
         )
 
-        from .models import Expense
+      
 
         Expense.objects.create(
             user=self.user,
@@ -148,3 +145,151 @@ class ExpenseAPITest(APITestCase):
 
         self.assertEqual(response.status_code, 400)
 
+class IncomeAPITest(APITestCase):
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            email="income@example.com",
+            password="TestPass123!"
+        )
+
+    def test_income_api_requires_authentication(self):
+        response = self.client.get('/api/incomes/')
+        self.assertEqual(response.status_code, 401)
+
+    def test_authenticated_user_can_view_incomes(self):
+        self.client.force_authenticate(user=self.user)
+
+        response = self.client.get('/api/incomes/')
+
+        self.assertEqual(response.status_code, 200)
+    def test_authenticated_user_can_create_income(self):
+        self.client.force_authenticate(user=self.user)
+
+        data = {
+            "title": "Monthly Salary",
+            "amount": "25000.00",
+            "source": "Salary",
+            "description": "Monthly salary",
+            "date": "2026-12-08"
+        }
+
+        response = self.client.post(
+        '/api/incomes/',
+        data,
+        format='json'
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(Income.objects.count(), 1)    
+    def test_income_amount_must_be_positive(self):
+        self.client.force_authenticate(user=self.user)
+
+        data = {
+            "title": "Invalid Income",
+            "amount": "-500.00",
+            "source": "Salary",
+            "description": "Testing negative amount",
+            "date": "2026-12-08"
+        }
+
+        response = self.client.post(
+        '/api/incomes/',
+        data,
+        format='json'
+        )
+
+        self.assertEqual(response.status_code, 400)
+    def test_user_can_only_see_own_incomes(self):
+        user2 = User.objects.create_user(
+        email="another@example.com",
+        password="TestPass123!"
+            )
+
+        Income.objects.create(
+            user=self.user,
+            title="My Salary",
+            amount="25000.00",
+            source="Salary",
+            date="2026-12-11"
+        )
+
+        Income.objects.create(
+            user=user2,
+            title="Other User Salary",
+            amount="30000.00",
+            source="Salary",
+            date="2026-12-11"
+        )
+
+        self.client.force_authenticate(user=self.user)
+
+        response = self.client.get('/api/incomes/')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]['title'], 'My Salary')
+    def test_user_cannot_access_another_users_income(self):
+        user2 = User.objects.create_user(
+            email="private@example.com",
+            password="TestPass123!"
+        )
+
+        income = Income.objects.create(
+            user=user2,
+            title="Private Salary",
+            amount="30000.00",
+            source="Salary",
+            date="2026-12-11"
+        )
+
+        self.client.force_authenticate(user=self.user)
+
+        response = self.client.get(
+        f'/api/incomes/{income.id}/'
+        )
+
+        self.assertEqual(response.status_code, 404) 
+    def test_user_can_update_own_income(self):
+        self.client.force_authenticate(user=self.user)
+
+        income = Income.objects.create(
+            user=self.user,
+            title="Monthly Salary",
+            amount="25000.00",
+            source="Salary",
+            date="2026-12-11"
+        )
+
+        data = {
+            "title": "Updated Salary",
+            "amount": "30000.00",
+            "source": "Salary",
+            "description": "Updated salary",
+            "date": "2026-12-11"
+            }
+
+        response = self.client.put(
+            f'/api/incomes/{income.id}/',
+            data,
+            format='json'
+        )
+
+        self.assertEqual(response.status_code, 200) 
+    def test_user_can_delete_own_income(self):
+        self.client.force_authenticate(user=self.user)
+
+        income = Income.objects.create(
+            user=self.user,
+            title="Temporary Income",
+            amount="5000.00",
+            source="Freelance",
+            date="2026-12-11"
+        )
+
+        response = self.client.delete(
+            f'/api/incomes/{income.id}/'
+        )
+
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(Income.objects.count(), 0)          
