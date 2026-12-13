@@ -292,4 +292,75 @@ class IncomeAPITest(APITestCase):
         )
 
         self.assertEqual(response.status_code, 204)
-        self.assertEqual(Income.objects.count(), 0)          
+        self.assertEqual(Income.objects.count(), 0)
+class SummaryAPITest(APITestCase):
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            email="summary@example.com",
+            password="TestPass123!"
+        )
+
+    def test_summary_requires_authentication(self):
+        response = self.client.get('/api/summary/')
+
+        self.assertEqual(response.status_code, 401) 
+    def test_summary_calculates_correct_totals(self):
+        Income.objects.create(
+            user=self.user,
+            title="Salary",
+            amount="25000.00",
+            source="Job",
+            date="2026-12-13"
+        )
+
+        Expense.objects.create(
+            user=self.user,
+            title="Food",
+            amount="5000.00",
+            date="2026-12-13"
+        )
+
+        self.client.force_authenticate(user=self.user)
+
+        response = self.client.get('/api/summary/')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            float(response.data['total_income']), 25000.00
+        )
+        self.assertEqual(
+            float(response.data['total_expenses']), 5000.00
+        )
+        self.assertEqual(
+            float(response.data['balance']), 20000.00
+        )       
+    def test_summary_contains_only_logged_in_users_data(self):
+        user2 = User.objects.create_user(
+            email="summaryuser2@example.com",
+            password="TestPass123!"
+        )
+
+        Income.objects.create(
+            user=self.user,
+            title="My Salary",
+            amount="25000.00",
+            source="Job",
+            date="2026-12-13"
+        )
+
+        Expense.objects.create(
+            user=user2,
+            title="Other User Expense",
+            amount="5000.00",
+            date="2026-12-13"
+        )
+
+        self.client.force_authenticate(user=self.user)
+
+        response = self.client.get('/api/summary/')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(float(response.data['total_income']), 25000.00)
+        self.assertEqual(float(response.data['total_expenses']), 0.00)
+        self.assertEqual(float(response.data['balance']), 25000.00)     
