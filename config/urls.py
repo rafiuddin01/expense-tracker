@@ -14,12 +14,8 @@ Including another URLconf
     1. Import the include() function: from django.urls import include, path
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
-from expenses.views import SummaryView
+from expenses.views import SummaryView,MonthlyReportView
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
-from drf_spectacular.views import (
-    SpectacularAPIView,
-    SpectacularSwaggerView,
-)
 
 from django.contrib import admin
 from django.urls import path, include
@@ -38,5 +34,10 @@ urlpatterns = [
     path('api/docs/', SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui'),
     path('api/', include('users.urls')),
     path('api/summary/', SummaryView.as_view(), name='summary'),
+    path(
+    'api/monthly-report/',
+    MonthlyReportView.as_view(),
+    name='monthly-report'
+),
 ]
 

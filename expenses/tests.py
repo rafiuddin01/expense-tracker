@@ -293,6 +293,29 @@ class IncomeAPITest(APITestCase):
 
         self.assertEqual(response.status_code, 204)
         self.assertEqual(Income.objects.count(), 0)
+
+    def test_income_update_rejects_negative_amount(self):
+            income = Income.objects.create(
+                user=self.user,
+                title="Monthly Salary",
+                amount="25000.00",
+                source="Job",
+                date="2026-12-10"
+            )
+    
+            self.client.force_authenticate(user=self.user)
+    
+            response = self.client.patch(
+                f"/api/incomes/{income.id}/",
+                {"amount": "-500.00"},
+                format="json"
+            )
+    
+            self.assertEqual(response.status_code, 400)
+    
+            income.refresh_from_db()
+            self.assertEqual(float(income.amount), 25000.00)
+    
 class SummaryAPITest(APITestCase):
 
     def setUp(self):
@@ -363,4 +386,240 @@ class SummaryAPITest(APITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(float(response.data['total_income']), 25000.00)
         self.assertEqual(float(response.data['total_expenses']), 0.00)
-        self.assertEqual(float(response.data['balance']), 25000.00)     
+        self.assertEqual(float(response.data['balance']), 25000.00)  
+
+class MonthlyReportAPITest(APITestCase):
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            email="monthly@example.com",
+            password="TestPass123!"
+        )
+
+    def test_monthly_report_calculates_totals(self):
+        Income.objects.create(
+            user=self.user,
+            title="Salary",
+            amount="25000.00",
+            source="Job",
+            date="2026-12-10"
+        )
+
+        Expense.objects.create(
+            user=self.user,
+            title="Food",
+            amount="5000.00",
+            date="2026-12-12"
+        )
+
+        self.client.force_authenticate(user=self.user)
+
+        response = self.client.get(
+            "/api/monthly-report/?month=12&year=2026"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(float(response.data["total_income"]), 25000.00)
+        self.assertEqual(float(response.data["total_expenses"]), 5000.00)
+        self.assertEqual(float(response.data["balance"]), 20000.00)
+
+    def test_monthly_report_requires_month_and_year(self):
+        self.client.force_authenticate(user=self.user)
+
+        response = self.client.get("/api/monthly-report/")
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_monthly_report_rejects_invalid_month(self):
+        self.client.force_authenticate(user=self.user)
+
+        response = self.client.get(
+            "/api/monthly-report/?month=13&year=2026"
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_monthly_report_only_includes_logged_in_users_data(self):
+        user2 = User.objects.create_user(
+            email="monthlyuser2@example.com",
+            password="TestPass123!"
+        )
+
+        Income.objects.create(
+            user=self.user,
+            title="My Salary",
+            amount="25000.00",
+            source="Job",
+            date="2026-12-10"
+        )
+
+        Expense.objects.create(
+            user=user2,
+            title="Other User Expense",
+            amount="10000.00",
+            date="2026-12-12"
+        )
+
+        self.client.force_authenticate(user=self.user)
+
+        response = self.client.get(
+            "/api/monthly-report/?month=12&year=2026"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(float(response.data["total_income"]), 25000.00)
+        self.assertEqual(float(response.data["total_expenses"]), 0.00)
+        self.assertEqual(float(response.data["balance"]), 25000.00)
+
+class CategoryAPITest(APITestCase):
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            email="category@example.com",
+            password="TestPass123!"
+        )
+        self.client.force_authenticate(user=self.user)
+
+    def test_user_can_create_category(self):
+        response = self.client.post(
+            "/api/categories/",
+            {"name": "Food"},
+            format="json"
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(
+            Category.objects.filter(
+                user=self.user,
+                name="Food"
+            ).exists()
+        )
+
+    def test_user_can_view_own_categories(self):
+        Category.objects.create(
+            user=self.user,
+            name="Travel"
+        )
+
+        response = self.client.get("/api/categories/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 1)
+
+    def test_user_can_update_own_category(self):
+        category = Category.objects.create(
+            user=self.user,
+            name="Food"
+        )
+
+        response = self.client.patch(
+            f"/api/categories/{category.id}/",
+            {"name": "Groceries"},
+            format="json"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        category.refresh_from_db()
+        self.assertEqual(category.name, "Groceries")
+
+    def test_user_can_delete_own_category(self):
+        category = Category.objects.create(
+            user=self.user,
+            name="Travel"
+        )
+
+        response = self.client.delete(
+            f"/api/categories/{category.id}/"
+        )
+
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(
+            Category.objects.filter(id=category.id).exists()
+        )
+
+    def test_user_cannot_access_another_users_category(self):
+        user2 = User.objects.create_user(
+            email="categoryuser2@example.com",
+            password="TestPass123!"
+        )
+
+        category = Category.objects.create(
+            user=user2,
+            name="Private"
+        )
+
+        response = self.client.get(
+            f"/api/categories/{category.id}/"
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+class ExpenseUpdateDeleteAPITest(APITestCase):
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            email="expensecrud@example.com",
+            password="TestPass123!"
+        )
+        self.client.force_authenticate(user=self.user)
+
+    def test_user_can_update_own_expense(self):
+        expense = Expense.objects.create(
+            user=self.user,
+            title="Lunch",
+            amount="200.00",
+            date="2026-12-10"
+        )
+
+        response = self.client.patch(
+            f"/api/expenses/{expense.id}/",
+            {"title": "Dinner", "amount": "300.00"},
+            format="json"
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        expense.refresh_from_db()
+        self.assertEqual(expense.title, "Dinner")
+        self.assertEqual(float(expense.amount), 300.00)
+
+    def test_user_can_delete_own_expense(self):
+        expense = Expense.objects.create(
+            user=self.user,
+            title="Travel",
+            amount="500.00",
+            date="2026-12-10"
+        )
+
+        response = self.client.delete(
+            f"/api/expenses/{expense.id}/"
+        )
+
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(
+            Expense.objects.filter(id=expense.id).exists()
+        )
+
+    def test_user_cannot_access_another_users_expense(self):
+        user2 = User.objects.create_user(
+            email="otherexpense@example.com",
+            password="TestPass123!"
+        )
+
+        expense = Expense.objects.create(
+            user=user2,
+            title="Private expense",
+            amount="1000.00",
+            date="2026-12-10"
+        )
+
+        response = self.client.get(
+            f"/api/expenses/{expense.id}/"
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+
+   
+
+   
